@@ -1,5 +1,7 @@
 pluginManagement {
     repositories {
+        // On GitHub's builders, Google's mirror of Maven Central avoids Maven Central's 429 rate limits.
+        if (System.getenv("CI") != null) maven("https://maven-central.storage-download.googleapis.com/maven2/")
         google()
         mavenCentral()
         gradlePluginPortal()
@@ -15,6 +17,7 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositories {
+        if (System.getenv("CI") != null) maven("https://maven-central.storage-download.googleapis.com/maven2/")
         google()
         mavenCentral()
     }

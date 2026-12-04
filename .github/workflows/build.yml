@@ -33,7 +33,12 @@ jobs:
           set -o pipefail
           TASK=:app:assembleRelease
           echo "task=$TASK" >> "$GITHUB_OUTPUT"
-          ./gradlew --no-daemon --console=plain :core:test :app:testDebugUnitTest $TASK 2>&1 | tee build.log
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --console=plain :core:test :app:testDebugUnitTest $TASK 2>&1 | tee build.log; then exit 0; fi
+            grep -q "status code 429" build.log || exit 1
+            echo "Rate limited by a download server; retrying in 60s"; sleep 60
+          done
+          exit 1
 
       - name: Publish install file as a release
         if: success()
