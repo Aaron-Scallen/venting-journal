@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -19,7 +21,7 @@ android {
     }
 
     // Aaron chose (2026-12-04) to keep the release signing key in this private repo so updates install over old versions.
-    val signingProps = java.util.Properties().apply {
+    val signingProps = Properties().apply {
         rootProject.file("signing/signing.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
     }
     signingConfigs {
