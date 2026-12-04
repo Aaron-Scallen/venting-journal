@@ -11,7 +11,7 @@ abstract class JournalDatabase : RoomDatabase() {
     abstract fun entryDao(): EntryDao
 
     companion object {
-        private const val NAME = "journal.db"
+        private const val NAME = com.ventjournal.app.security.KeyManager.DB_NAME
 
         /** Opens the SQLCipher-encrypted database with the unwrapped [passphrase]. */
         fun open(context: Context, passphrase: ByteArray): JournalDatabase {

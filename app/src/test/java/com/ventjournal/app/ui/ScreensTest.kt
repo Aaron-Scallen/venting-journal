@@ -42,14 +42,14 @@ class ScreensTest {
         speech: Speech = FakeSpeech(),
         micGranted: Boolean = true,
         saved: MutableList<String> = mutableListOf(),
-        draft: Array<(() -> String?)?> = arrayOf(null),
-    ) = rule.setContent {
-        EditorScreen(
-            initialText = initial, speech = speech,
+        session: EditorSession = EditorSession(),
+    ) {
+        session.open(initial)
+        rule.setContent { EditorScreen(
+            session = session, speech = speech,
             ensureMicPermission = { it(micGranted) },
-            registerDraft = { draft[0] = it },
             onSave = { saved += it }, onCancel = {}, onHelp = {},
-        )
+        ) }
     }
 
     @Test fun list_shows_newest_first_and_help() {
@@ -64,12 +64,12 @@ class ScreensTest {
     }
 
     @Test fun editor_restores_saved_draft_and_reports_text_to_lock() {
-        val draft = arrayOf<(() -> String?)?>(null)
-        editor(initial = "hi", draft = draft)
+        val session = EditorSession()
+        editor(initial = "hi", session = session)
         rule.onNodeWithText("hi").assertIsDisplayed()
         rule.onNodeWithTag("editor").performTextInput(" there")
         rule.waitForIdle()
-        assertEquals("hi there", draft[0]!!.invoke())
+        assertEquals("hi there", session.draftText())
         rule.onNodeWithText(UiText.NEED_HELP).assertIsDisplayed()
     }
 
@@ -162,7 +162,7 @@ class ScreensTest {
         }
         rule.onNodeWithText("Backup password (8+ characters)").performTextInput("short")
         rule.onNodeWithText("Type it again").performTextInput("short")
-        rule.onNodeWithText("Export encrypted backup").performClick()
+        rule.onNodeWithText("Export encrypted backup").performScrollTo().performClick()
         rule.onNodeWithText("Use at least 8 characters.").performScrollTo().assertIsDisplayed()
         assertEquals(emptyList(), exported)
     }

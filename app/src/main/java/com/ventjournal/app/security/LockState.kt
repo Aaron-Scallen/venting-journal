@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 class LockState(
     private val saveDraft: suspend (String) -> Unit,
     private val closeDatabase: () -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : DefaultLifecycleObserver {
     private val _isLocked = MutableStateFlow(true)
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
@@ -22,6 +23,7 @@ class LockState(
     var draftProvider: (() -> String?)? = null
 
     private var skipNextLock = false
+    private var leftAt: Long? = null
 
     fun unlocked() { _isLocked.value = false }
 
@@ -37,7 +39,17 @@ class LockState(
     }
 
     override fun onStop(owner: LifecycleOwner) {
-        if (skipNextLock) { skipNextLock = false; return }
+        if (skipNextLock) { skipNextLock = false; leftAt = clock(); return }
         lock()
     }
+
+    /** Call from the activity's onResume. Clears an unused skip and locks if a skipped trip ran long. */
+    fun returnedToApp() {
+        skipNextLock = false
+        val left = leftAt ?: return
+        leftAt = null
+        if (clock() - left > MAX_TRIP_MS) lock()
+    }
+
+    private companion object { const val MAX_TRIP_MS = 60_000L }
 }

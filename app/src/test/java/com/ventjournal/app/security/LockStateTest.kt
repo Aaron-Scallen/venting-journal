@@ -53,3 +53,37 @@ class LockStateTest {
         assertEquals(1, closed)
     }
 }
+
+class LockStateReturnTest {
+    private var now = 0L
+    private val state = LockState(saveDraft = {}, closeDatabase = {}, clock = { now })
+    private val owner = object : androidx.lifecycle.LifecycleOwner {
+        override val lifecycle: androidx.lifecycle.Lifecycle get() = throw UnsupportedOperationException()
+    }
+
+    @Test fun skip_flag_is_cleared_when_app_returns_without_leaving() {
+        state.unlocked()
+        state.allowOneTripAway()   // e.g. a mic dialog that never stops the app
+        state.returnedToApp()
+        state.onStop(owner)        // a real trip away later
+        kotlin.test.assertTrue(state.isLocked.value)
+    }
+
+    @Test fun long_trip_to_file_picker_locks_on_return() {
+        state.unlocked()
+        state.allowOneTripAway()
+        state.onStop(owner)
+        now += 61_000
+        state.returnedToApp()
+        kotlin.test.assertTrue(state.isLocked.value)
+    }
+
+    @Test fun short_trip_to_file_picker_stays_unlocked() {
+        state.unlocked()
+        state.allowOneTripAway()
+        state.onStop(owner)
+        now += 20_000
+        state.returnedToApp()
+        kotlin.test.assertFalse(state.isLocked.value)
+    }
+}

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.ventjournal.app.data.Entry
 import com.ventjournal.app.ui.EditorScreen
+import com.ventjournal.app.ui.EditorSession
 import com.ventjournal.app.ui.EntryDetailScreen
 import com.ventjournal.app.ui.EntryListScreen
 import com.ventjournal.app.ui.HelpScreen
@@ -41,7 +43,12 @@ import com.ventjournal.app.ui.LockScreen
 import com.ventjournal.app.ui.SettingsScreen
 import com.ventjournal.core.backup.BackupError
 import com.ventjournal.core.backup.BackupException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.launch
+
+private const val KEY_LOST =
+    "Your journal's lock can't be opened, maybe because the phone's screen lock changed. " +
+        "You can start a new journal and then restore your backup in Settings."
 
 class MainActivity : FragmentActivity() {
     private val container get() = (application as JournalApp).container
@@ -57,6 +64,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        container.lockState.returnedToApp()
+    }
+
     private fun openExternal(uri: String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))) }
     }
@@ -65,7 +77,7 @@ class MainActivity : FragmentActivity() {
         val cipher = try {
             container.keyManager.cipherForUnwrap()
         } catch (e: Exception) {
-            onDone("Couldn't open your journal's lock. If you changed your phone's screen lock, restore from a backup.")
+            onDone(KEY_LOST)
             return
         }
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
@@ -74,9 +86,13 @@ class MainActivity : FragmentActivity() {
                 if (authed == null) { onDone("Unlock didn't finish. Please try again."); return }
                 runCatching { container.unlockWith(container.keyManager.unwrapPassphrase(authed)) }
                     .onSuccess { onDone(null) }
-                    .onFailure { onDone("Unlock didn't finish. Please try again.") }
+                    .onFailure { onDone(KEY_LOST) }
             }
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { onDone(errString.toString()) }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                val cancelled = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                    errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON || errorCode == BiometricPrompt.ERROR_CANCELED
+                onDone(if (cancelled) null else errString.toString())
+            }
         })
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock your journal")
@@ -97,6 +113,9 @@ class MainActivity : FragmentActivity() {
                 onUnlock = { lockMessage = null; authenticate { lockMessage = it } },
                 onHelp = { helpWhileLocked = true },
                 message = lockMessage,
+                onStartFresh = if (lockMessage == KEY_LOST) {
+                    { container.keyManager.startFresh(); lockMessage = "Starting fresh. Tap Unlock to set up your new journal." }
+                } else null,
             )
         } else {
             UnlockedNav()
@@ -106,7 +125,13 @@ class MainActivity : FragmentActivity() {
     @Composable
     private fun UnlockedNav() {
         val nav = rememberNavController()
-        val scope = rememberCoroutineScope()
+        // If the journal locks while something is still saving, drop that work instead of crashing.
+        val scope = rememberCoroutineScope { CoroutineExceptionHandler { _, _ -> } }
+        val editor = remember { EditorSession() }
+        DisposableEffect(Unit) {
+            container.lockState.draftProvider = { editor.draftText() }
+            onDispose { container.lockState.draftProvider = null }
+        }
         val repo = remember { container.repository() }
         val drafts = remember { container.drafts() }
         val goHelp = { nav.navigate("help") }
@@ -151,18 +176,18 @@ class MainActivity : FragmentActivity() {
             }
         }
 
-        var startDraft by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {
             val d = drafts.load()
-            if (!d.isNullOrBlank()) { startDraft = d; nav.navigate("editor?id=-1") }
+            if (!d.isNullOrBlank()) { editor.open(d); nav.navigate("editor?id=-1") }
         }
+        val entriesFlow = remember { repo.entries() }
 
         NavHost(nav, startDestination = "list") {
             composable("list") {
-                val entries by repo.entries().collectAsState(initial = emptyList())
+                val entries by entriesFlow.collectAsState(initial = emptyList())
                 EntryListScreen(
                     entries = entries,
-                    onNew = { nav.navigate("editor?id=-1") },
+                    onNew = { editor.open(""); nav.navigate("editor?id=-1") },
                     onOpen = { id -> nav.navigate("entry/$id") },
                     onSettings = { settingsStatus = null; nav.navigate("settings") },
                     onHelp = goHelp,
@@ -178,34 +203,36 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(id) { if (id != -1L) { existing = repo.get(id); loaded = true } }
                 if (loaded) {
                     EditorScreen(
-                        initialText = existing?.text ?: startDraft.orEmpty(),
+                        session = editor,
                         speech = container.speech,
                         ensureMicPermission = ensureMic,
-                        registerDraft = { container.lockState.draftProvider = it },
                         onSave = { text ->
                             scope.launch {
                                 val e = existing
                                 if (e == null) repo.add(text, System.currentTimeMillis()) else repo.update(e.copy(text = text))
-                                drafts.clear(); startDraft = null
+                                drafts.clear(); editor.close()
                                 nav.popBackStack()
                             }
                         },
-                        onCancel = { scope.launch { drafts.clear(); startDraft = null; nav.popBackStack() } },
+                        onCancel = { scope.launch { drafts.clear(); editor.close(); nav.popBackStack() } },
                         onHelp = goHelp,
                     )
                 }
             }
             composable("entry/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { back ->
                 val id = back.arguments!!.getLong("id")
-                val entries by repo.entries().collectAsState(initial = null)
+                val entries by entriesFlow.collectAsState(initial = null)
                 val entry = entries?.firstOrNull { it.id == id }
                 if (entry != null) {
                     EntryDetailScreen(
                         entry = entry,
                         askKindWords = {
-                            container.kindWords.reply(entry.text).onSuccess { repo.setReply(entry.id, it, System.currentTimeMillis()) }
+                            container.kindWords.reply(entry.text).onSuccess {
+                                // The journal may have locked while waiting; then the reply is shown but not saved.
+                                runCatching { repo.setReply(entry.id, it, System.currentTimeMillis()) }
+                            }
                         },
-                        onEdit = { nav.navigate("editor?id=$id") },
+                        onEdit = { editor.open(entry.text); nav.navigate("editor?id=$id") },
                         onDelete = { scope.launch { repo.delete(id); nav.popBackStack() } },
                         onBack = { nav.popBackStack() },
                         onHelp = goHelp,

@@ -18,50 +18,40 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.ventjournal.app.speech.Speech
 import com.ventjournal.app.speech.SpeechError
 import com.ventjournal.app.speech.SpeechText
 
 /**
- * [registerDraft] hands the screen's current text to the lock, so a half-written entry is saved if the app locks.
+ * The text lives in [session] (owned above this screen) so it survives leaving for the help screen.
  * [ensureMicPermission] asks for RECORD_AUDIO if needed and reports whether it was granted.
  */
 @Composable
 fun EditorScreen(
-    initialText: String,
+    session: EditorSession,
     speech: Speech,
     ensureMicPermission: ((Boolean) -> Unit) -> Unit,
-    registerDraft: ((() -> String?)?) -> Unit,
     onSave: (String) -> Unit,
     onCancel: () -> Unit,
     onHelp: () -> Unit,
 ) {
-    // Cursor starts at the end, so a restored draft picks up right where it left off.
-    var field by remember { mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length))) }
-    val text = field.text
+    val text = session.field.text
     var listening by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
-    val current by rememberUpdatedState(text)
 
-    DisposableEffect(Unit) {
-        registerDraft { current }
-        onDispose { registerDraft(null); speech.stop() }
-    }
+    DisposableEffect(Unit) { onDispose { speech.stop() } }
 
     fun fail(e: SpeechError) { listening = false; notice = SpeechText.message(e) }
 
     Column(Modifier.fillMaxSize().padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HelpButton(onHelp)
         OutlinedTextField(
-            value = field,
-            onValueChange = { field = it },
+            value = session.field,
+            onValueChange = { session.update(it) },
             modifier = Modifier.fillMaxWidth().weight(1f).testTag("editor"),
             placeholder = { Text("What's on your mind?") },
         )
@@ -76,8 +66,7 @@ fun EditorScreen(
                     listening = true
                     speech.start(
                         onText = { heard ->
-                            val joined = SpeechText.append(field.text, heard)
-                            field = TextFieldValue(joined, TextRange(joined.length))
+                            session.update(SpeechText.append(session.field.text, heard))
                             listening = false
                         },
                         onError = ::fail,

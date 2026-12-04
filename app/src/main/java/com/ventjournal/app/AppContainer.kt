@@ -27,10 +27,20 @@ class AppContainer(private val app: Context) {
         closeDatabase = { db?.close(); db = null },
     )
 
+    /** Opens the database right away (so a wrong key fails here, not on the first query), then forgets the key. */
     fun unlockWith(passphrase: ByteArray) {
-        db = JournalDatabase.open(app, passphrase)
-        passphrase.fill(0)
-        lockState.unlocked()
+        try {
+            val opened = JournalDatabase.open(app, passphrase.copyOf())
+            try {
+                opened.openHelper.writableDatabase
+            } catch (e: Exception) {
+                opened.close(); throw e
+            }
+            db = opened
+            lockState.unlocked()
+        } finally {
+            passphrase.fill(0)
+        }
     }
 
     private fun requireDb() = db ?: error("Journal is locked")
