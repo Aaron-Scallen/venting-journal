@@ -51,8 +51,6 @@ fun SettingsScreen(
             HelpButton(onHelp)
         }
         status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        formError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
         Text("Kind words", style = MaterialTheme.typography.titleMedium)
         Text(if (hasKey) "Your AI key is saved." else "Add your Anthropic API key to turn on kind words.")
         OutlinedTextField(
@@ -83,6 +81,7 @@ fun SettingsScreen(
             }
             if (formError == null) { onExport(pw.toCharArray()); pw = ""; pw2 = "" }
         }) { Text("Export encrypted backup") }
+        formError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         OutlinedTextField(
             value = restorePw, onValueChange = { restorePw = it }, label = { Text("Password of the backup to restore") },

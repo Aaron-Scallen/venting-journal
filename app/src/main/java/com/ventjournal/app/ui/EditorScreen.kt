@@ -22,6 +22,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.ventjournal.app.speech.Speech
 import com.ventjournal.app.speech.SpeechError
@@ -41,7 +43,9 @@ fun EditorScreen(
     onCancel: () -> Unit,
     onHelp: () -> Unit,
 ) {
-    var text by remember { mutableStateOf(initialText) }
+    // Cursor starts at the end, so a restored draft picks up right where it left off.
+    var field by remember { mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length))) }
+    val text = field.text
     var listening by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val current by rememberUpdatedState(text)
@@ -56,8 +60,8 @@ fun EditorScreen(
     Column(Modifier.fillMaxSize().padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HelpButton(onHelp)
         OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
+            value = field,
+            onValueChange = { field = it },
             modifier = Modifier.fillMaxWidth().weight(1f).testTag("editor"),
             placeholder = { Text("What's on your mind?") },
         )
@@ -71,7 +75,11 @@ fun EditorScreen(
                     if (!granted) { fail(SpeechError.PermissionDenied); return@ensureMicPermission }
                     listening = true
                     speech.start(
-                        onText = { heard -> text = SpeechText.append(text, heard); listening = false },
+                        onText = { heard ->
+                            val joined = SpeechText.append(field.text, heard)
+                            field = TextFieldValue(joined, TextRange(joined.length))
+                            listening = false
+                        },
                         onError = ::fail,
                     )
                 }
