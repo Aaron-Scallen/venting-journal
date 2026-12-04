@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.ventjournal.app.data.Entry
 import com.ventjournal.app.speech.Speech
@@ -162,7 +163,7 @@ class ScreensTest {
         rule.onNodeWithText("Backup password (8+ characters)").performTextInput("short")
         rule.onNodeWithText("Type it again").performTextInput("short")
         rule.onNodeWithText("Export encrypted backup").performClick()
-        rule.onNodeWithText("Use at least 8 characters.").assertIsDisplayed()
+        rule.onNodeWithText("Use at least 8 characters.").performScrollTo().assertIsDisplayed()
         assertEquals(emptyList(), exported)
     }
 }
