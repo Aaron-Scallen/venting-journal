@@ -29,19 +29,9 @@ jobs:
         id: build
         env:
           VERSION_CODE: ${{ github.run_number }}
-          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          if [ -n "$SIGNING_KEYSTORE_B64" ]; then
-            echo "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            export SIGNING_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
-            TASK=:app:assembleRelease
-          else
-            TASK=:app:assembleDebug
-          fi
+          TASK=:app:assembleRelease
           echo "task=$TASK" >> "$GITHUB_OUTPUT"
           ./gradlew --no-daemon --console=plain :core:test :app:testDebugUnitTest $TASK 2>&1 | tee build.log
 
@@ -50,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK=$(ls app/build/outputs/apk/*/*.apk | head -1)
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "journal-${{ github.run_number }}.apk"
           gh release create "build-${{ github.run_number }}" "journal-${{ github.run_number }}.apk" \
             --title "Journal build ${{ github.run_number }}" \

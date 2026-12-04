@@ -18,15 +18,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Aaron chose (2026-12-04) to keep the release signing key in this private repo so updates install over old versions.
+    val signingProps = java.util.Properties().apply {
+        rootProject.file("signing/signing.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
     signingConfigs {
         create("release") {
-            // Supplied by CI from repository secrets; never committed.
-            val path = System.getenv("SIGNING_KEYSTORE_PATH")
-            if (path != null) {
-                storeFile = file(path)
-                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            if (signingProps.isNotEmpty()) {
+                storeFile = rootProject.file("signing/release.jks")
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
             }
         }
     }
@@ -34,7 +36,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (System.getenv("SIGNING_KEYSTORE_PATH") != null) signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
